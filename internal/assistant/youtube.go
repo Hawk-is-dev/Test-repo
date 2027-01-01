@@ -21,13 +21,13 @@ func download(query string) (Song, error) {
 		// public bot: sirf YouTube links allow
 		u, err := url.Parse(query)
 		if err != nil {
-			return Song{}, errors.New("link galat hai")
+			return Song{}, errors.New("invalid link")
 		}
 		switch u.Hostname() {
 		case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be":
 			target = query
 		default:
-			return Song{}, errors.New("sirf YouTube link chalega")
+			return Song{}, errors.New("only YouTube links are supported")
 		}
 	}
 	slots <- struct{}{}
@@ -58,7 +58,7 @@ func download(query string) (Song, error) {
 	}
 	res := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if len(res) < 2 {
-		return Song{}, errors.New("gaana nahi mila, ya live / 15 minute se lamba hai")
+		return Song{}, errors.New("song not found, or it is live / longer than 15 minutes")
 	}
 	return Song{Title: res[0], Path: res[1]}, nil
 }

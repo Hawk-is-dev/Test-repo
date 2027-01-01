@@ -49,6 +49,7 @@ type Message struct {
 type Update struct {
 	ID      int64    `json:"update_id"`
 	Message *Message `json:"message"`
+	Callback *Callback `json:"callback_query"`
 }
 
 // Call ek API method chalata hai. FloodWait aane par ek baar ruk kar dobara try karta hai.
@@ -97,7 +98,7 @@ func (c *Client) do(ctx context.Context, method string, params, out any) error {
 		} `json:"parameters"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&r); err != nil {
-		return fmt.Errorf("%s: jawab padh nahi paaye: %w", method, err)
+		return fmt.Errorf("%s: could not read response: %w", method, err)
 	}
 	if !r.OK {
 		return &APIError{r.ErrorCode, r.Description, r.Parameters.RetryAfter}
@@ -106,4 +107,11 @@ func (c *Client) do(ctx context.Context, method string, params, out any) error {
 		return json.Unmarshal(r.Result, out)
 	}
 	return nil
+}
+
+type Callback struct {
+	ID      string   `json:"id"`
+	From    User     `json:"from"`
+	Data    string   `json:"data"`
+	Message *Message `json:"message"`
 }

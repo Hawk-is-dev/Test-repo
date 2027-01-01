@@ -33,6 +33,7 @@ func (b *Bot) Run(ctx context.Context) error {
 		return fmt.Errorf("token check fail: %w", err)
 	}
 	b.username = me.Username
+	b.setMenu(ctx)
 	slog.Info("bot chalu", "username", me.Username)
 
 	var wg sync.WaitGroup
@@ -43,11 +44,11 @@ func (b *Bot) Run(ctx context.Context) error {
 	for ctx.Err() == nil {
 		var updates []telegram.Update
 		err := b.tg.Call(ctx, "getUpdates", map[string]any{
-			"offset": offset, "timeout": 50, "allowed_updates": []string{"message"},
+			"offset": offset, "timeout": 50, "allowed_updates": []string{"message", "callback_query"},
 		}, &updates)
 		if err != nil {
 			if ctx.Err() == nil {
-				slog.Error("updates nahi mile", "error", err)
+				slog.Error("getUpdates failed", "error", err)
 				select {
 				case <-ctx.Done():
 				case <-time.After(3 * time.Second):
@@ -57,6 +58,14 @@ func (b *Bot) Run(ctx context.Context) error {
 		}
 		for _, u := range updates {
 			offset = u.ID + 1
+			if q := u.Callback; q != nil {
+				c, cancel := context.WithTimeout(ctx, 20*time.Second)
+				if err := b.button(c, q); err != nil {
+					slog.Error("button failed", "error", err)
+				}
+				cancel()
+				continue
+			}
 			if u.Message == nil {
 				continue
 			}

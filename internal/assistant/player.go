@@ -15,6 +15,7 @@ type room struct {
 	cur   *Song
 	queue []Song
 	leave func()
+	loop  int
 }
 
 func (a *Assistant) room(id int64) *room {
@@ -35,7 +36,7 @@ func (a *Assistant) Play(chat int64, query string) (Song, int, error) {
 		ch, ok = a.chans.Load(id)
 	}
 	if !ok {
-		return Song{}, 0, errors.New("assistant ko group mein add karo, phir /play bhejo")
+		return Song{}, 0, errors.New("add the assistant to this group, then send /play again")
 	}
 	song, err := download(query)
 	if err != nil {
@@ -47,7 +48,7 @@ func (a *Assistant) Play(chat int64, query string) (Song, int, error) {
 	if r.cur != nil {
 		if len(r.queue) >= 20 {
 			_ = os.Remove(song.Path)
-			return song, 0, errors.New("queue full hai")
+			return song, 0, errors.New("the queue is full")
 		}
 		r.queue = append(r.queue, song)
 		return song, len(r.queue), nil
@@ -77,7 +78,7 @@ func (a *Assistant) close(id int64, r *room) {
 	for _, s := range r.queue {
 		_ = os.Remove(s.Path)
 	}
-	r.cur, r.queue = nil, nil
+	r.cur, r.queue, r.loop = nil, nil, 0
 	if r.leave != nil {
 		r.leave()
 		r.leave = nil
@@ -108,11 +109,26 @@ func (a *Assistant) next(id int64) {
 		err := a.calls.SetStreamSources(id, gotgcall.FromFile(song.Path, gotgcall.EncodeOptions{}))
 		if err == nil {
 			_ = os.Remove(r.cur.Path)
-			r.cur = &song
+			r.cur, r.loop = &song, 0
 			return
 		}
-		slog.Error("agla gaana fail", "error", err)
+		slog.Error("next song failed", "error", err)
 		_ = os.Remove(song.Path)
 	}
 	a.close(id, r)
+}
+
+// ended is called when a song finishes by itself.
+func (a *Assistant) ended(id int64) {
+	r := a.room(id)
+	r.mu.Lock()
+	if r.cur != nil && r.loop > 0 {
+		r.loop--
+		if a.calls.SetStreamSources(id, gotgcall.FromFile(r.cur.Path, gotgcall.EncodeOptions{})) == nil {
+			r.mu.Unlock()
+			return
+		}
+	}
+	r.mu.Unlock()
+	a.next(id)
 }

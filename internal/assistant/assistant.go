@@ -25,7 +25,7 @@ type Assistant struct {
 func Start() (*Assistant, error) {
 	apiID, err := strconv.Atoi(env("API_ID"))
 	if err != nil || env("API_HASH") == "" || env("SESSION_STRING") == "" {
-		return nil, errors.New("API_ID, API_HASH, SESSION_STRING set karo")
+		return nil, errors.New("API_ID, API_HASH, SESSION_STRING must be set")
 	}
 	tg, err := telegram.NewClient(telegram.ClientConfig{
 		AppID: int32(apiID), AppHash: env("API_HASH"), StringSession: env("SESSION_STRING"),
@@ -38,7 +38,7 @@ func Start() (*Assistant, error) {
 	}
 	me, err := tg.GetMe()
 	if err != nil {
-		return nil, fmt.Errorf("session string kaam nahi kar rahi: %w", err)
+		return nil, fmt.Errorf("session string is not working: %w", err)
 	}
 	calls, err := gotgcall.New(
 		gotgcall.WithLogger(slog.Default()),
@@ -52,7 +52,11 @@ func Start() (*Assistant, error) {
 		if err != nil {
 			slog.Error("stream", "error", err)
 		}
-		go a.next(id)
+		if err != nil {
+			go a.next(id)
+		} else {
+			go a.ended(id)
+		}
 	})
 	tg.On("message", a.onMessage)
 	slog.Info("assistant chalu", "id", me.ID)
@@ -79,7 +83,7 @@ func (a *Assistant) join(v any) (func(), error) {
 	}
 	info, ok := full.FullChat.(*telegram.ChannelFull)
 	if !ok || info.Call == nil {
-		return nil, errors.New("pehle voice chat chalu karo")
+		return nil, errors.New("start the voice chat first")
 	}
 	params, err := a.calls.CreateCall(ch.ID)
 	if err != nil {
@@ -110,7 +114,7 @@ func (a *Assistant) join(v any) (func(), error) {
 		}
 	}
 	if remote == "" {
-		return nil, errors.New("Telegram se connection data nahi mila")
+		return nil, errors.New("no connection data from Telegram")
 	}
 	if err := a.calls.Connect(ch.ID, remote); err != nil {
 		return nil, fmt.Errorf("connect: %w", err)

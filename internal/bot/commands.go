@@ -10,28 +10,34 @@ import (
 )
 
 const helpHTML = `<h2>🎵 Music Bot</h2>
-<p>Abhi ye commands chalte hain:</p>
 <table bordered striped>
-<tr><th>Command</th><th>Kaam</th></tr>
-<tr><td>/play</td><td>Gaana bajao</td></tr>
-<tr><td>/skip</td><td>Agla gaana (admin)</td></tr>
-<tr><td>/stop</td><td>Band karo (admin)</td></tr>
-<tr><td>/ping</td><td>Bot ki speed</td></tr>
-<tr><td>/stats</td><td>Bot ki jaankari</td></tr>
-<tr><td>/help</td><td>Ye list</td></tr>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td>/play</td><td>Play a song</td></tr>
+<tr><td>/queue</td><td>Show the queue</td></tr>
+<tr><td>/pause</td><td>Pause (admin)</td></tr>
+<tr><td>/resume</td><td>Resume (admin)</td></tr>
+<tr><td>/skip</td><td>Next song (admin)</td></tr>
+<tr><td>/stop</td><td>Stop (admin)</td></tr>
+<tr><td>/loop 0-10</td><td>Repeat song (admin)</td></tr>
+<tr><td>/shuffle</td><td>Shuffle queue (admin)</td></tr>
+<tr><td>/remove 2</td><td>Remove from queue (admin)</td></tr>
+<tr><td>/seek 30</td><td>Forward seconds (admin)</td></tr>
+<tr><td>/seekback 30</td><td>Back seconds (admin)</td></tr>
+<tr><td>/ping</td><td>Bot speed</td></tr>
+<tr><td>/stats</td><td>Bot info</td></tr>
 </table>`
 
-const helpPlain = "Commands: /play, /skip, /stop, /ping, /stats, /help"
+const helpPlain = "Commands: /play, /queue, /pause, /resume, /skip, /stop, /loop 0-10, /shuffle, /remove 2, /seek 30, /seekback 30, /ping, /stats"
 
 func (b *Bot) handle(ctx context.Context, m *telegram.Message) error {
 	if b.admin(ctx, m) {
 		return nil
 	}
 	switch cmd := b.command(m.Text); cmd {
-	case "play", "skip", "stop":
+	case "play", "queue", "pause", "resume", "skip", "stop", "loop", "shuffle", "remove", "seek", "seekback":
 		return b.music(ctx, m, cmd)
 	case "id":
-		b.say(ctx, m.Chat.ID, fmt.Sprintf("Aapki ID: <code>%d</code>", m.From.ID))
+		b.say(ctx, m.Chat.ID, fmt.Sprintf("Your ID: <code>%d</code>", m.From.ID))
 		return nil
 	case "start", "help":
 		_, err := b.tg.SendRich(ctx, m, helpHTML, helpPlain)

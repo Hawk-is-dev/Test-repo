@@ -46,10 +46,10 @@ func (b *Bot) admin(ctx context.Context, m *telegram.Message) bool {
 	defer loginMu.Unlock()
 	switch b.command(m.Text) {
 	case "admin":
-		b.say(ctx, chat, "<b>Admin panel</b>\n/genstring - assistant ki session string\n/cancel - band karo")
+		b.say(ctx, chat, "<b>Admin panel</b>\n/genstring - create assistant session string\n/cancel - cancel")
 	case "genstring":
 		if inbox != nil {
-			b.say(ctx, chat, "Login pehle se chal raha hai. /cancel karo.")
+			b.say(ctx, chat, "A login is already running. Send /cancel.")
 			return true
 		}
 		inbox = make(chan string, 1)
@@ -59,7 +59,7 @@ func (b *Bot) admin(ctx context.Context, m *telegram.Message) bool {
 			close(inbox)
 			inbox = nil
 		}
-		b.say(ctx, chat, "Cancel ho gaya.")
+		b.say(ctx, chat, "Cancelled.")
 	case "":
 		if inbox == nil {
 			return false
@@ -79,7 +79,7 @@ func (b *Bot) login(chat int64, in chan string) {
 	ctx := context.Background()
 	defer func() {
 		if r := recover(); r != nil {
-			b.say(ctx, chat, "Login crash ho gaya, dobara /genstring karo.")
+			b.say(ctx, chat, "Login crashed, send /genstring again.")
 		}
 		loginMu.Lock()
 		if inbox == in {
@@ -96,14 +96,14 @@ func (b *Bot) login(chat int64, in chan string) {
 			}
 			return v, nil
 		case <-time.After(3 * time.Minute):
-			return "", errors.New("time khatam")
+			return "", errors.New("timed out")
 		}
 	}
-	fail := func(err error) { b.say(ctx, chat, "Login fail: "+html.EscapeString(err.Error())) }
+	fail := func(err error) { b.say(ctx, chat, "Login failed: "+html.EscapeString(err.Error())) }
 
 	apiID, err := strconv.Atoi(strings.TrimSpace(os.Getenv("API_ID")))
 	if err != nil {
-		fail(errors.New("API_ID aur API_HASH set karo"))
+		fail(errors.New("set API_ID and API_HASH"))
 		return
 	}
 	c, err := gg.NewClient(gg.ClientConfig{AppID: int32(apiID), AppHash: strings.TrimSpace(os.Getenv("API_HASH")), MemorySession: true})
@@ -112,22 +112,22 @@ func (b *Bot) login(chat int64, in chan string) {
 		return
 	}
 	defer c.Stop()
-	phone, err := ask("Assistant ka number bhejo, jaise +919876543210")
+	phone, err := ask("Send the assistant number, like +919876543210")
 	if err != nil {
 		fail(err)
 		return
 	}
 	_, err = c.Login(phone, &gg.LoginOptions{
 		CodeCallback: func() (string, error) {
-			code, err := ask("OTP <b>space de kar</b> bhejo, jaise: 1 2 3 4 5")
+			code, err := ask("Send the OTP <b>with spaces</b>, like: 1 2 3 4 5")
 			return strings.ReplaceAll(code, " ", ""), err
 		},
-		PasswordCallback: func() (string, error) { return ask("2-step password bhejo") },
+		PasswordCallback: func() (string, error) { return ask("Send the 2-step password") },
 	})
 	if err != nil {
 		fail(err)
 		return
 	}
-	id := b.say(ctx, chat, "SESSION_STRING (tap karke copy karo, 2 minute mein delete hogi):\n\n<code>"+html.EscapeString(c.ExportSession())+"</code>")
+	id := b.say(ctx, chat, "SESSION_STRING (tap to copy, deleted in 2 minutes):\n\n<code>"+html.EscapeString(c.ExportSession())+"</code>")
 	time.AfterFunc(2*time.Minute, func() { b.del(ctx, chat, id) })
 }

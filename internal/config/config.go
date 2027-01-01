@@ -12,7 +12,7 @@ type Config struct{ BotToken string }
 func Load() (Config, error) {
 	c := Config{BotToken: strings.TrimSpace(os.Getenv("BOT_TOKEN"))}
 	if c.BotToken == "" {
-		return c, errors.New("BOT_TOKEN set nahi hai")
+		return c, errors.New("BOT_TOKEN is not set")
 	}
 	return c, nil
 }

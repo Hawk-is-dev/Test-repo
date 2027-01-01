@@ -22,9 +22,13 @@ func (c *Client) SendRich(ctx context.Context, m *Message, html, plain string) (
 	return sent.ID, err
 }
 
-func (c *Client) EditRich(ctx context.Context, chatID, msgID int64, html string) error {
-	return c.Call(ctx, "editMessageText", map[string]any{
+func (c *Client) EditRich(ctx context.Context, chatID, msgID int64, html string, markup ...any) error {
+	p := map[string]any{
 		"chat_id": chatID, "message_id": msgID,
 		"rich_message": map[string]any{"html": html},
-	}, nil)
+	}
+	if len(markup) > 0 {
+		p["reply_markup"] = markup[0]
+	}
+	return c.Call(ctx, "editMessageText", p, nil)
 }
