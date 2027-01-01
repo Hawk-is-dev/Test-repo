@@ -8,7 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
+	"sync"
 
 	"github.com/amarnathcjd/gogram/telegram"
 	"github.com/annihilatorrrr/gotgcall"
@@ -17,7 +17,8 @@ import (
 type Assistant struct {
 	tg    *telegram.Client
 	calls *gotgcall.Client
-	owner int64
+	chans sync.Map // channel ID -> *telegram.Channel
+	rooms sync.Map // channel ID -> *room
 }
 
 // Start assistant ko chalu karta hai.
@@ -25,10 +26,6 @@ func Start() (*Assistant, error) {
 	apiID, err := strconv.Atoi(env("API_ID"))
 	if err != nil || env("API_HASH") == "" || env("SESSION_STRING") == "" {
 		return nil, errors.New("API_ID, API_HASH, SESSION_STRING set karo")
-	}
-	owner, err := strconv.ParseInt(env("OWNER_ID"), 10, 64)
-	if err != nil {
-		return nil, errors.New("OWNER_ID set karo")
 	}
 	tg, err := telegram.NewClient(telegram.ClientConfig{
 		AppID: int32(apiID), AppHash: env("API_HASH"), StringSession: env("SESSION_STRING"),
@@ -50,7 +47,13 @@ func Start() (*Assistant, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gotgcall: %w", err)
 	}
-	a := &Assistant{tg: tg, calls: calls, owner: owner}
+	a := &Assistant{tg: tg, calls: calls}
+	calls.OnStreamEnd(func(id int64, _ gotgcall.StreamType, _ gotgcall.Device, err error) {
+		if err != nil {
+			slog.Error("stream", "error", err)
+		}
+		go a.next(id)
+	})
 	tg.On("message", a.onMessage)
 	slog.Info("assistant chalu", "id", me.ID)
 	return a, nil
@@ -61,35 +64,26 @@ func env(k string) string { return strings.TrimSpace(os.Getenv(k)) }
 func (a *Assistant) Close() { _ = a.calls.Close() }
 
 func (a *Assistant) onMessage(m *telegram.NewMessage) error {
-	if strings.TrimSpace(m.Text()) != ".vctest" || m.SenderID() != a.owner {
-		return nil
+	if m.Channel != nil {
+		a.chans.Store(m.Channel.ID, m.Channel)
 	}
-	if m.Channel == nil {
-		_, err := m.Reply("Ye supergroup mein chalao.")
-		return err
-	}
-	start := time.Now()
-	if err := a.play(m.Channel); err != nil {
-		slog.Error("vctest fail", "error", err)
-		_, err = m.Reply("VC test fail: " + err.Error())
-		return err
-	}
-	_, err := m.Reply(fmt.Sprintf("Audio chalu. Time: %d ms", time.Since(start).Milliseconds()))
-	return err
+	return nil
 }
 
-func (a *Assistant) play(ch *telegram.Channel) error {
+// join VC join karta hai aur chhodne wala function lautata hai.
+func (a *Assistant) join(v any) (func(), error) {
+	ch := v.(*telegram.Channel)
 	full, err := a.tg.ChannelsGetFullChannel(&telegram.InputChannelObj{ChannelID: ch.ID, AccessHash: ch.AccessHash})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	info, ok := full.FullChat.(*telegram.ChannelFull)
 	if !ok || info.Call == nil {
-		return errors.New("pehle voice chat chalu karo")
+		return nil, errors.New("pehle voice chat chalu karo")
 	}
 	params, err := a.calls.CreateCall(ch.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// beech mein fail ho to call saaf karo
 	done := false
@@ -105,7 +99,7 @@ func (a *Assistant) play(ch *telegram.Channel) error {
 		Params:       &telegram.DataJson{Data: params},
 	})
 	if err != nil {
-		return fmt.Errorf("join: %w", err)
+		return nil, fmt.Errorf("join: %w", err)
 	}
 	remote := ""
 	if u, ok := res.(*telegram.UpdatesObj); ok {
@@ -116,14 +110,19 @@ func (a *Assistant) play(ch *telegram.Channel) error {
 		}
 	}
 	if remote == "" {
-		return errors.New("Telegram se connection data nahi mila")
+		return nil, errors.New("Telegram se connection data nahi mila")
 	}
 	if err := a.calls.Connect(ch.ID, remote); err != nil {
-		return fmt.Errorf("connect: %w", err)
-	}
-	if err := a.calls.SetStreamSources(ch.ID, gotgcall.FromFile("/test.mp3", gotgcall.EncodeOptions{})); err != nil {
-		return fmt.Errorf("stream: %w", err)
+		return nil, fmt.Errorf("connect: %w", err)
 	}
 	done = true
-	return nil
+	return func() {
+		ssrc, err := a.calls.AudioSSRC(ch.ID)
+		_ = a.calls.Stop(ch.ID)
+		if err == nil {
+			if _, err := a.tg.PhoneLeaveGroupCall(info.Call, int32(ssrc)); err != nil {
+				slog.Warn("VC leave fail", "error", err)
+			}
+		}
+	}, nil
 }

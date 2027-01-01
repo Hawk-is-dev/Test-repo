@@ -3,8 +3,8 @@ WORKDIR /src
 COPY . .
 RUN go mod tidy && CGO_ENABLED=0 go build -o /bot ./cmd/bot
 
-FROM alpine:3.22
-RUN apk add --no-cache ca-certificates ffmpeg
-RUN ffmpeg -loglevel error -f lavfi -i "sine=frequency=440:duration=20" /test.mp3
+FROM alpine:3.23
+RUN apk add --no-cache ca-certificates ffmpeg python3 py3-pip nodejs
+RUN pip install --break-system-packages --no-cache-dir "yt-dlp[default]"
 COPY --from=build /bot /bot
 CMD ["/bot"]

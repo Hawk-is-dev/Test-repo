@@ -10,16 +10,20 @@ import (
 	"sync"
 	"time"
 
+	"music-bot/internal/assistant"
 	"music-bot/internal/telegram"
 )
 
 type Bot struct {
 	tg       *telegram.Client
 	username string
+	player   *assistant.Assistant
 	started  time.Time
 }
 
-func New(tg *telegram.Client) *Bot { return &Bot{tg: tg, started: time.Now()} }
+func New(tg *telegram.Client, p *assistant.Assistant) *Bot {
+	return &Bot{tg: tg, player: p, started: time.Now()}
+}
 
 func (b *Bot) Run(ctx context.Context) error {
 	var me struct {

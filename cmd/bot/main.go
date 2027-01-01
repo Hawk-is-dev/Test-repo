@@ -22,12 +22,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	// assistant fail ho to bhi bot chalta rahe
-	if a, err := assistant.Start(); err != nil {
+	a, err := assistant.Start()
+	if err != nil {
 		slog.Error("assistant band hai", "error", err)
 	} else {
 		defer a.Close()
 	}
-	if err := bot.New(telegram.New(cfg.BotToken)).Run(ctx); err != nil {
+	if err := bot.New(telegram.New(cfg.BotToken), a).Run(ctx); err != nil {
 		slog.Error("bot band", "error", err)
 		os.Exit(1)
 	}

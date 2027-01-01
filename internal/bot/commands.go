@@ -13,19 +13,23 @@ const helpHTML = `<h2>🎵 Music Bot</h2>
 <p>Abhi ye commands chalte hain:</p>
 <table bordered striped>
 <tr><th>Command</th><th>Kaam</th></tr>
+<tr><td>/play</td><td>Gaana bajao</td></tr>
+<tr><td>/skip</td><td>Agla gaana (admin)</td></tr>
+<tr><td>/stop</td><td>Band karo (admin)</td></tr>
 <tr><td>/ping</td><td>Bot ki speed</td></tr>
 <tr><td>/stats</td><td>Bot ki jaankari</td></tr>
 <tr><td>/help</td><td>Ye list</td></tr>
-</table>
-<footer>Music commands jald aa rahe hain.</footer>`
+</table>`
 
-const helpPlain = "Commands: /ping, /stats, /help. Music jald aa raha hai."
+const helpPlain = "Commands: /play, /skip, /stop, /ping, /stats, /help"
 
 func (b *Bot) handle(ctx context.Context, m *telegram.Message) error {
 	if b.admin(ctx, m) {
 		return nil
 	}
-	switch b.command(m.Text) {
+	switch cmd := b.command(m.Text); cmd {
+	case "play", "skip", "stop":
+		return b.music(ctx, m, cmd)
 	case "id":
 		b.say(ctx, m.Chat.ID, fmt.Sprintf("Aapki ID: <code>%d</code>", m.From.ID))
 		return nil
