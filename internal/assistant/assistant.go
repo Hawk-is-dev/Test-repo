@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/amarnathcjd/gogram/telegram"
 	"github.com/annihilatorrrr/gotgcall"
@@ -59,6 +60,7 @@ func Start() (*Assistant, error) {
 		go a.ended(id, err)
 	})
 	tg.On("message", a.onMessage)
+	go runWorker()
 	slog.Info("assistant chalu", "id", me.ID)
 	return a, nil
 }
@@ -74,8 +76,7 @@ func (a *Assistant) onMessage(m *telegram.NewMessage) error {
 	return nil
 }
 
-// join VC join karta hai aur chhodne wala function lautata hai.
-func (a *Assistant) join(v any) (func(), error) {
+func (a *Assistant) joinOnce(v any) (func(), error) {
 	ch := v.(*telegram.Channel)
 	full, err := a.tg.ChannelsGetFullChannel(&telegram.InputChannelObj{ChannelID: ch.ID, AccessHash: ch.AccessHash})
 	if err != nil {
@@ -129,4 +130,16 @@ func (a *Assistant) join(v any) (func(), error) {
 			}
 		}
 	}, nil
+}
+
+// join joins the voice chat and returns a leave function. It retries once,
+// because a WebRTC (ICE) connection can fail on the first try.
+func (a *Assistant) join(v any) (func(), error) {
+	leave, err := a.joinOnce(v)
+	if err == nil || !strings.Contains(err.Error(), "ICE") {
+		return leave, err
+	}
+	slog.Warn("VC connect failed, retrying", "error", err)
+	time.Sleep(time.Second)
+	return a.joinOnce(v)
 }

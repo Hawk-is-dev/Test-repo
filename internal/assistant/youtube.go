@@ -97,6 +97,27 @@ func resolve(query string) (Song, error) {
 		return Song{}, err
 	}
 	start := time.Now()
+	s, down, err := askWorker(to)
+	if down {
+		slog.Warn("worker unreachable, using yt-dlp directly", "error", err)
+		s, err = resolveCLI(to)
+	}
+	slog.Info("timing", "step", "yt-dlp", "worker", !down, "ms", time.Since(start).Milliseconds())
+	if err != nil {
+		return Song{}, err
+	}
+	// drop expired entries so the cache does not grow forever
+	cache.Range(func(k, v any) bool {
+		if time.Since(v.(cached).at) >= time.Hour {
+			cache.Delete(k)
+		}
+		return true
+	})
+	cache.Store(key, cached{s, time.Now()})
+	return s, nil
+}
+
+func resolveCLI(to string) (Song, error) {
 	res, err := ytdlp(to, "--print", "%(title)s", "--print", "%(webpage_url)s", "--print", "urls")
 	if err != nil {
 		return Song{}, err
@@ -104,10 +125,7 @@ func resolve(query string) (Song, error) {
 	if len(res) < 3 {
 		return Song{}, errors.New("song not found, or it is live / longer than 15 minutes")
 	}
-	slog.Info("timing", "step", "yt-dlp", "ms", time.Since(start).Milliseconds())
-	s := Song{Title: res[0], Page: res[1], URL: res[2]}
-	cache.Store(key, cached{s, time.Now()})
-	return s, nil
+	return Song{Title: res[0], Page: res[1], URL: res[2]}, nil
 }
 
 // download is the fallback when direct streaming fails.
