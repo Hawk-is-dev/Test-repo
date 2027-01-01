@@ -8,57 +8,114 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/annihilatorrrr/gotgcall"
 )
 
-type Song struct{ Title, Path string }
+// Song plays from URL (fast) or from Path (downloaded fallback).
+type Song struct{ Title, Page, URL, Path string }
 
-var slots = make(chan struct{}, 3) // ek saath 3 download
-
-func download(query string) (Song, error) {
-	target := "ytsearch1:" + query
-	if strings.HasPrefix(query, "http") {
-		// public bot: sirf YouTube links allow
-		u, err := url.Parse(query)
-		if err != nil {
-			return Song{}, errors.New("invalid link")
-		}
-		switch u.Hostname() {
-		case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be":
-			target = query
-		default:
-			return Song{}, errors.New("only YouTube links are supported")
-		}
+func (s *Song) source() gotgcall.Source {
+	if s.Path != "" {
+		return gotgcall.FromFile(s.Path, gotgcall.EncodeOptions{})
 	}
+	return gotgcall.FromURL(s.URL, gotgcall.EncodeOptions{})
+}
+
+var slots = make(chan struct{}, 3) // max 3 yt-dlp at once
+
+type cached struct {
+	song Song
+	at   time.Time
+}
+
+var cache sync.Map // query -> cached
+
+func target(query string) (string, error) {
+	if !strings.HasPrefix(query, "http") {
+		return "ytsearch1:" + query, nil
+	}
+	// public bot: only YouTube links
+	u, err := url.Parse(query)
+	if err != nil {
+		return "", errors.New("invalid link")
+	}
+	switch u.Hostname() {
+	case "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be":
+		return query, nil
+	}
+	return "", errors.New("only YouTube links are supported")
+}
+
+func ytdlp(to string, extra ...string) ([]string, error) {
 	slots <- struct{}{}
 	defer func() { <-slots }()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-
-	base := fmt.Sprintf("/tmp/song-%d", time.Now().UnixNano())
 	args := []string{"--no-playlist", "--no-warnings", "--js-runtimes", "node",
-		"-f", "bestaudio/best", "--max-filesize", "50M",
-		"--match-filter", "!is_live & duration < 900",
-		"-o", base + ".%(ext)s",
-		"--print", "after_move:%(title)s", "--print", "after_move:filepath"}
+		"-f", "bestaudio[protocol^=http]/bestaudio/best",
+		"--match-filter", "!is_live & duration < 900"}
+	args = append(args, extra...)
 	if c := os.Getenv("YT_COOKIES"); c != "" {
-		file := base + ".cookies"
-		if err := os.WriteFile(file, []byte(c+"\n"), 0o600); err != nil {
-			return Song{}, err
+		f, err := os.CreateTemp("", "cookies-*")
+		if err != nil {
+			return nil, err
 		}
-		defer os.Remove(file)
-		args = append(args, "--cookies", file)
+		defer os.Remove(f.Name())
+		_, err = f.WriteString(c + "\n")
+		f.Close()
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--cookies", f.Name())
 	}
 	var out, errOut strings.Builder
-	cmd := exec.CommandContext(ctx, "yt-dlp", append(args, "--", target)...)
+	cmd := exec.CommandContext(ctx, "yt-dlp", append(args, "--", to)...)
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
 		lines := strings.Split(strings.TrimSpace(errOut.String()), "\n")
-		return Song{}, fmt.Errorf("yt-dlp: %.300s", lines[len(lines)-1])
+		return nil, fmt.Errorf("yt-dlp: %.300s", lines[len(lines)-1])
 	}
-	res := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(res) < 2 {
+	return strings.Split(strings.TrimSpace(out.String()), "\n"), nil
+}
+
+// resolve finds the song and its direct audio link without downloading.
+func resolve(query string) (Song, error) {
+	key := query
+	if !strings.HasPrefix(key, "http") {
+		key = strings.ToLower(key)
+	}
+	if v, ok := cache.Load(key); ok && time.Since(v.(cached).at) < time.Hour {
+		return v.(cached).song, nil
+	}
+	to, err := target(query)
+	if err != nil {
+		return Song{}, err
+	}
+	res, err := ytdlp(to, "--print", "%(title)s", "--print", "%(webpage_url)s", "--print", "urls")
+	if err != nil {
+		return Song{}, err
+	}
+	if len(res) < 3 {
 		return Song{}, errors.New("song not found, or it is live / longer than 15 minutes")
 	}
-	return Song{Title: res[0], Path: res[1]}, nil
+	s := Song{Title: res[0], Page: res[1], URL: res[2]}
+	cache.Store(key, cached{s, time.Now()})
+	return s, nil
+}
+
+// download is the fallback when direct streaming fails.
+func download(s *Song) error {
+	base := fmt.Sprintf("/tmp/song-%d", time.Now().UnixNano())
+	res, err := ytdlp(s.Page, "--max-filesize", "50M", "-o", base+".%(ext)s", "--print", "after_move:filepath")
+	if err != nil {
+		return err
+	}
+	if res[0] == "" {
+		return errors.New("download failed")
+	}
+	s.Path = res[0]
+	return nil
 }

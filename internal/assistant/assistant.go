@@ -52,11 +52,7 @@ func Start() (*Assistant, error) {
 		if err != nil {
 			slog.Error("stream", "error", err)
 		}
-		if err != nil {
-			go a.next(id)
-		} else {
-			go a.ended(id)
-		}
+		go a.ended(id, err)
 	})
 	tg.On("message", a.onMessage)
 	slog.Info("assistant chalu", "id", me.ID)
