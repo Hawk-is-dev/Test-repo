@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
@@ -56,7 +57,8 @@ func ytdlp(to string, extra ...string) ([]string, error) {
 	defer cancel()
 	args := []string{"--no-playlist", "--no-warnings", "--js-runtimes", "node",
 		"-f", "bestaudio[protocol^=http]/bestaudio/best",
-		"--match-filter", "!is_live & duration < 900"}
+		"--match-filter", "!is_live & duration < 900",
+		"--extractor-args", "youtube:skip=hls,dash,translated_subs"}
 	args = append(args, extra...)
 	if c := os.Getenv("YT_COOKIES"); c != "" {
 		f, err := os.CreateTemp("", "cookies-*")
@@ -94,6 +96,7 @@ func resolve(query string) (Song, error) {
 	if err != nil {
 		return Song{}, err
 	}
+	start := time.Now()
 	res, err := ytdlp(to, "--print", "%(title)s", "--print", "%(webpage_url)s", "--print", "urls")
 	if err != nil {
 		return Song{}, err
@@ -101,6 +104,7 @@ func resolve(query string) (Song, error) {
 	if len(res) < 3 {
 		return Song{}, errors.New("song not found, or it is live / longer than 15 minutes")
 	}
+	slog.Info("timing", "step", "yt-dlp", "ms", time.Since(start).Milliseconds())
 	s := Song{Title: res[0], Page: res[1], URL: res[2]}
 	cache.Store(key, cached{s, time.Now()})
 	return s, nil

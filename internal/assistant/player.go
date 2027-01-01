@@ -49,7 +49,9 @@ func (a *Assistant) Play(chat int64, query string) (Song, int, error) {
 	defer r.mu.Unlock()
 	if r.cur == nil {
 		if _, err := a.calls.GetState(id); err != nil {
+			t := time.Now()
 			leave, err := a.join(ch)
+			slog.Info("timing", "step", "vc join", "ms", time.Since(t).Milliseconds())
 			if err != nil {
 				return Song{}, 0, err
 			}
@@ -91,7 +93,9 @@ func (a *Assistant) start(id int64, r *room, s *Song) error {
 		}
 		r.leave = leave
 	}
+	t := time.Now()
 	err := a.calls.SetStreamSources(id, s.source())
+	slog.Info("timing", "step", "stream start", "ms", time.Since(t).Milliseconds())
 	if err == nil || s.Path != "" {
 		return err
 	}

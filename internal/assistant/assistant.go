@@ -4,6 +4,7 @@ package assistant
 import (
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strconv"
@@ -49,6 +50,9 @@ func Start() (*Assistant, error) {
 	}
 	a := &Assistant{tg: tg, calls: calls}
 	calls.OnStreamEnd(func(id int64, _ gotgcall.StreamType, _ gotgcall.Device, err error) {
+		if errors.Is(err, io.EOF) {
+			err = nil
+		}
 		if err != nil {
 			slog.Error("stream", "error", err)
 		}
