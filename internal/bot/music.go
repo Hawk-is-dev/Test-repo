@@ -42,8 +42,26 @@ func (b *Bot) control(chat int64, cmd, arg string) string {
 		err, ok = b.player.Pause(chat), "⏸ Paused."
 	case "resume":
 		err, ok = b.player.Resume(chat), "▶️ Resumed."
+	case "sleep":
+		if arg == "off" {
+			b.player.Sleep(chat, 0)
+			return "⏰ Sleep timer off."
+		}
+		d, e := time.ParseDuration(arg)
+		if e != nil || d < time.Minute || d > 12*time.Hour {
+			return "Usage: /sleep 30m or /sleep off"
+		}
+		b.player.Sleep(chat, d)
+		ok = "⏰ Music will stop in " + arg + "."
+	case "autoplay":
+		var on bool
+		on, err = b.player.ToggleAutoplay(chat)
+		ok = "📻 Autoplay off."
+		if on {
+			ok = "📻 Autoplay on."
+		}
 	case "skip":
-		b.player.Skip(chat)
+		b.player.SkipN(chat, max(n, 1))
 		ok = "⏭ Skipped."
 	case "stop":
 		b.player.Stop(chat)
@@ -113,14 +131,23 @@ func (b *Bot) music(ctx context.Context, m *telegram.Message, cmd string) error 
 		_, err = b.tg.SendRich(ctx, m, h.String(), strings.Join(titles, "\n"))
 		return err
 	}
-	if cmd != "play" {
-		if !b.isAdmin(ctx, m.Chat.ID, m.From.ID) {
-			return reply("Only admins can do that.")
+	if cmd != "play" && cmd != "playforce" {
+		if !b.canControl(ctx, m.Chat.ID, m.From.ID) {
+			return reply("Only admins and DJs can do that.")
 		}
 		return reply(b.control(m.Chat.ID, cmd, arg))
 	}
+	if cmd == "playforce" && !b.canControl(ctx, m.Chat.ID, m.From.ID) {
+		return reply("Only admins and DJs can do that.")
+	}
 	if arg == "" {
 		return reply("Usage: /play song name or YouTube link")
+	}
+	if tooFast(m.From.ID) {
+		return reply("Slow down, try again in a few seconds.")
+	}
+	if _, err := b.player.Queue(m.Chat.ID); err != nil && b.player.ActiveCalls() >= maxCalls() {
+		return reply("The bot is busy, try again later.")
 	}
 	start := time.Now()
 	id, err := b.tg.SendRich(ctx, m, "<p>🔎 Searching...</p>", "Searching...")
@@ -134,6 +161,11 @@ func (b *Bot) music(ctx context.Context, m *telegram.Message, cmd string) error 
 	case err != nil:
 		slog.Error("play failed", "chat", m.Chat.ID, "error", err)
 		text = "❌ " + err.Error()
+		b.logGroup(ctx, fmt.Sprintf("Play failed in %d: %v", m.Chat.ID, err))
+	case pos > 0 && cmd == "playforce":
+		b.player.Force(m.Chat.ID, pos)
+		text = "⏭ Now playing: " + song.Title
+		markup = []any{controls}
 	case pos > 0:
 		text = "➕ Queued #" + strconv.Itoa(pos) + ": " + song.Title
 	default:
@@ -148,7 +180,7 @@ func (b *Bot) button(ctx context.Context, q *telegram.Callback) error {
 	answer := "Only admins can do that."
 	if q.Message == nil || b.player == nil {
 		answer = "Not available."
-	} else if b.isAdmin(ctx, q.Message.Chat.ID, q.From.ID) {
+	} else if b.canControl(ctx, q.Message.Chat.ID, q.From.ID) {
 		answer = b.control(q.Message.Chat.ID, q.Data, "")
 	}
 	return b.tg.Call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": q.ID, "text": answer}, nil)

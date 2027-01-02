@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"slices"
 	"sync"
 	"time"
 )
@@ -14,6 +15,30 @@ type room struct {
 	queue []Song
 	leave func()
 	loop  int
+	auto   bool
+	gen    int      // grows on every stop
+	recent []string // last played video IDs, for autoplay
+	timer *time.Timer // leaves the VC after being idle
+}
+
+// wait keeps the assistant in the VC for a while, so the next /play
+// does not have to join again. r.mu must be locked.
+func (a *Assistant) wait(id int64, r *room) {
+	_, _ = a.calls.Pause(id)
+	if r.cur != nil {
+		_ = os.Remove(r.cur.Path)
+	}
+	r.cur, r.loop = nil, 0
+	if r.timer != nil {
+		r.timer.Stop()
+	}
+	r.timer = time.AfterFunc(3*time.Minute, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.cur == nil {
+			a.close(id, r)
+		}
+	})
 }
 
 func (a *Assistant) room(id int64) *room {
@@ -95,6 +120,12 @@ func (a *Assistant) start(id int64, r *room, s *Song) error {
 	}
 	t := time.Now()
 	err := a.calls.SetStreamSources(id, s.source())
+	if err == nil {
+		if r.timer != nil {
+			r.timer.Stop()
+		}
+		_, _ = a.calls.Resume(id) // it was paused while idle
+	}
 	slog.Info("timing", "step", "stream start", "ms", time.Since(t).Milliseconds())
 	if err == nil || s.Path != "" {
 		return err
@@ -115,6 +146,8 @@ func (a *Assistant) close(id int64, r *room) {
 		_ = os.Remove(s.Path)
 	}
 	r.cur, r.queue, r.loop = nil, nil, 0
+	r.auto = false
+	r.gen++
 	if r.leave != nil {
 		r.leave()
 		r.leave = nil
@@ -151,7 +184,15 @@ func (a *Assistant) next(id int64) {
 		slog.Error("next song failed", "error", err)
 		_ = os.Remove(song.Path)
 	}
-	a.close(id, r)
+	last := r.cur.Page
+	r.recent = append(r.recent, videoID(last))
+	if len(r.recent) > 30 {
+		r.recent = r.recent[1:]
+	}
+	a.wait(id, r)
+	if r.auto {
+		go a.autoplay(id, last, r.gen, slices.Clone(r.recent))
+	}
 }
 
 // ended is called when a song stops by itself.

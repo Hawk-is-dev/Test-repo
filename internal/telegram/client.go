@@ -30,7 +30,8 @@ type APIError struct {
 func (e *APIError) Error() string { return fmt.Sprintf("telegram %d: %s", e.Code, e.Text) }
 
 type Chat struct {
-	ID int64 `json:"id"`
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
 }
 
 type User struct {
@@ -40,6 +41,10 @@ type User struct {
 type Message struct {
 	ID       int64  `json:"message_id"`
 	From     User   `json:"from"`
+	ReplyTo  *Message `json:"reply_to_message"`
+	Forward  *struct {
+		Chat Chat `json:"chat"`
+	} `json:"forward_origin"`
 	Chat     Chat   `json:"chat"`
 	Text     string `json:"text"`
 	ThreadID int64  `json:"message_thread_id"`

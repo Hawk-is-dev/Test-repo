@@ -93,3 +93,21 @@ func (a *Assistant) Queue(chat int64) (titles []string, err error) {
 	})
 	return titles, err
 }
+
+// ActiveCalls counts the chats that are playing now.
+func (a *Assistant) ActiveCalls() (n int) {
+	a.rooms.Range(func(_, v any) bool {
+		r := v.(*room)
+		// a busy room is counted without waiting for it
+		if !r.mu.TryLock() {
+			n++
+			return true
+		}
+		if r.cur != nil {
+			n++
+		}
+		r.mu.Unlock()
+		return true
+	})
+	return n
+}

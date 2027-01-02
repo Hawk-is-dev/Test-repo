@@ -13,6 +13,9 @@ const helpHTML = `<h2>🎵 Music Bot</h2>
 <table bordered striped>
 <tr><th>Command</th><th>What it does</th></tr>
 <tr><td>/play</td><td>Play a song</td></tr>
+<tr><td>/playforce</td><td>Play right now (admin)</td></tr>
+<tr><td>/sleep 30m</td><td>Stop after a while (admin)</td></tr>
+<tr><td>/autoplay</td><td>Similar songs (admin)</td></tr>
 <tr><td>/queue</td><td>Show the queue</td></tr>
 <tr><td>/pause</td><td>Pause (admin)</td></tr>
 <tr><td>/resume</td><td>Resume (admin)</td></tr>
@@ -27,14 +30,22 @@ const helpHTML = `<h2>🎵 Music Bot</h2>
 <tr><td>/stats</td><td>Bot info</td></tr>
 </table>`
 
-const helpPlain = "Commands: /play, /queue, /pause, /resume, /skip, /stop, /loop 0-10, /shuffle, /remove 2, /seek 30, /seekback 30, /ping, /stats"
+const helpPlain = "Commands: /play, /playforce, /sleep, /autoplay, /queue, /pause, /resume, /skip, /stop, /loop 0-10, /shuffle, /remove 2, /seek 30, /seekback 30, /ping, /stats"
 
 func (b *Bot) handle(ctx context.Context, m *telegram.Message) error {
+	// owner forwards a channel post to get the channel ID
+	if isOwner(m) && m.Forward != nil && m.Forward.Chat.ID != 0 {
+		b.say(ctx, m.Chat.ID, fmt.Sprintf("Channel ID: <code>%d</code>", m.Forward.Chat.ID))
+		return nil
+	}
 	if b.admin(ctx, m) {
 		return nil
 	}
+	if b.safety(ctx, m, b.command(m.Text)) {
+		return nil
+	}
 	switch cmd := b.command(m.Text); cmd {
-	case "play", "queue", "pause", "resume", "skip", "stop", "loop", "shuffle", "remove", "seek", "seekback":
+	case "play", "queue", "pause", "resume", "skip", "stop", "loop", "shuffle", "remove", "seek", "seekback", "playforce", "sleep", "autoplay":
 		return b.music(ctx, m, cmd)
 	case "id":
 		b.say(ctx, m.Chat.ID, fmt.Sprintf("Your ID: <code>%d</code>", m.From.ID))

@@ -92,11 +92,16 @@ func resolve(query string) (Song, error) {
 	if v, ok := cache.Load(key); ok && time.Since(v.(cached).at) < time.Hour {
 		return v.(cached).song, nil
 	}
+	start := time.Now()
+	if s, ok := fromStore(key); ok {
+		slog.Info("timing", "step", "saved song", "ms", time.Since(start).Milliseconds())
+		return s, nil
+	}
 	to, err := target(query)
 	if err != nil {
 		return Song{}, err
 	}
-	start := time.Now()
+	start = time.Now()
 	s, down, err := askWorker(to)
 	if down {
 		slog.Warn("worker unreachable, using yt-dlp directly", "error", err)
@@ -114,6 +119,7 @@ func resolve(query string) (Song, error) {
 		return true
 	})
 	cache.Store(key, cached{s, time.Now()})
+	remember(key, s)
 	return s, nil
 }
 

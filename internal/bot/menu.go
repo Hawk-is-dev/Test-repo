@@ -13,7 +13,8 @@ func (b *Bot) setMenu(ctx context.Context) {
 		{"skip", "Next song"}, {"stop", "Stop the music"},
 		{"loop", "Repeat the song"}, {"shuffle", "Shuffle the queue"},
 		{"remove", "Remove from queue"}, {"seek", "Fast-forward"},
-		{"seekback", "Rewind"}, {"ping", "Bot speed"},
+		{"seekback", "Rewind"}, {"playforce", "Play right now"}, {"sleep", "Sleep timer"},
+		{"autoplay", "Similar songs"}, {"ping", "Bot speed"},
 		{"stats", "Bot info"}, {"help", "Help menu"},
 	}
 	var cmds []map[string]string

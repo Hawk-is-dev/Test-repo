@@ -61,6 +61,7 @@ func Start() (*Assistant, error) {
 	})
 	tg.On("message", a.onMessage)
 	go runWorker()
+	openStore()
 	slog.Info("assistant chalu", "id", me.ID)
 	return a, nil
 }
@@ -136,7 +137,7 @@ func (a *Assistant) joinOnce(v any) (func(), error) {
 // because a WebRTC (ICE) connection can fail on the first try.
 func (a *Assistant) join(v any) (func(), error) {
 	leave, err := a.joinOnce(v)
-	if err == nil || !strings.Contains(err.Error(), "ICE") {
+	if err == nil || !(strings.Contains(err.Error(), "ICE") || strings.Contains(err.Error(), "Timeout")) {
 		return leave, err
 	}
 	slog.Warn("VC connect failed, retrying", "error", err)

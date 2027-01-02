@@ -11,18 +11,20 @@ import (
 	"time"
 
 	"music-bot/internal/assistant"
+	"music-bot/internal/db"
 	"music-bot/internal/telegram"
 )
 
 type Bot struct {
 	tg       *telegram.Client
 	username string
+	db       *db.DB
 	player   *assistant.Assistant
 	started  time.Time
 }
 
 func New(tg *telegram.Client, p *assistant.Assistant) *Bot {
-	return &Bot{tg: tg, player: p, started: time.Now()}
+	return &Bot{tg: tg, player: p, db: db.Open(), started: time.Now()}
 }
 
 func (b *Bot) Run(ctx context.Context) error {
@@ -34,6 +36,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	}
 	b.username = me.Username
 	b.setMenu(ctx)
+	b.logGroup(ctx, "Bot started.")
 	slog.Info("bot chalu", "username", me.Username)
 
 	var wg sync.WaitGroup
