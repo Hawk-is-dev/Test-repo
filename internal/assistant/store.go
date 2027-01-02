@@ -82,7 +82,20 @@ func remember(query string, s Song) {
 	if songs == nil {
 		return
 	}
+	// keep our own link to the file, playback deletes the original
+	copyPath := ""
+	if s.Path != "" {
+		if os.Link(s.Path, s.Path+".save") == nil {
+			copyPath = s.Path + ".save"
+		}
+	}
+	s.Path = copyPath
 	go func() {
+		defer func() {
+			if s.Path != "" {
+				_ = os.Remove(s.Path)
+			}
+		}()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		_, err := queries.UpdateOne(ctx, bson.M{"_id": query},
@@ -101,11 +114,12 @@ func remember(query string, s Song) {
 		saveSlot <- struct{}{} // one at a time, so playback keeps the CPU
 		defer func() { <-saveSlot }()
 
-		if err := download(&s); err != nil {
-			slog.Warn("save download failed", "error", err)
-			return
+		if s.Path == "" {
+			if err := download(&s); err != nil {
+				slog.Warn("save download failed", "error", err)
+				return
+			}
 		}
-		defer os.Remove(s.Path)
 		file, err := toTelegram(ctx, s)
 		if err != nil {
 			slog.Warn("save upload failed", "error", err)

@@ -83,7 +83,17 @@ func (a *Assistant) Play(chat int64, query string) (Song, int, error) {
 			r.leave = leave
 		}
 	}
+	// unlock while searching, so /stop works right away
+	gen := r.gen
+	r.mu.Unlock()
 	<-found
+	r.mu.Lock()
+	if r.gen != gen {
+		if findErr == nil && song.Path != "" {
+			_ = os.Remove(song.Path)
+		}
+		return Song{}, 0, errors.New("cancelled by /stop")
+	}
 	if findErr != nil {
 		if r.cur == nil {
 			a.close(id, r)
@@ -92,6 +102,7 @@ func (a *Assistant) Play(chat int64, query string) (Song, int, error) {
 	}
 	if r.cur != nil {
 		if len(r.queue) >= 20 {
+			_ = os.Remove(song.Path)
 			return song, 0, errors.New("the queue is full")
 		}
 		r.queue = append(r.queue, song)

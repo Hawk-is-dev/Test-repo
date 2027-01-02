@@ -118,7 +118,10 @@ func resolve(query string) (Song, error) {
 		}
 		return true
 	})
-	cache.Store(key, cached{s, time.Now()})
+	// downloaded files are deleted after playing, so only links are cached
+	if s.Path == "" {
+		cache.Store(key, cached{s, time.Now()})
+	}
 	remember(key, s)
 	return s, nil
 }

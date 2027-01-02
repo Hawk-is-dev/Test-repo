@@ -133,14 +133,16 @@ func (a *Assistant) joinOnce(v any) (func(), error) {
 	}, nil
 }
 
-// join joins the voice chat and returns a leave function. It retries once,
-// because a WebRTC (ICE) connection can fail on the first try.
-func (a *Assistant) join(v any) (func(), error) {
-	leave, err := a.joinOnce(v)
-	if err == nil || !(strings.Contains(err.Error(), "ICE") || strings.Contains(err.Error(), "Timeout")) {
-		return leave, err
+// join joins the voice chat and returns a leave function. Telegram or
+// WebRTC can fail for a moment, so it tries up to 3 times.
+func (a *Assistant) join(v any) (leave func(), err error) {
+	for try := 1; try <= 3; try++ {
+		leave, err = a.joinOnce(v)
+		if err == nil || !(strings.Contains(err.Error(), "ICE") || strings.Contains(err.Error(), "Timeout")) {
+			break
+		}
+		slog.Warn("VC connect failed", "try", try, "error", err)
+		time.Sleep(300 * time.Millisecond)
 	}
-	slog.Warn("VC connect failed, retrying", "error", err)
-	time.Sleep(time.Second)
-	return a.joinOnce(v)
+	return leave, err
 }

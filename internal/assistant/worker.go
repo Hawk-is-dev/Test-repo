@@ -32,12 +32,12 @@ func askWorker(to string) (s Song, down bool, err error) {
 		return s, true, err
 	}
 	defer res.Body.Close()
-	var r struct{ Title, Page, URL, Error string }
+	var r struct{ Title, Page, Path, Error string }
 	if err := json.NewDecoder(res.Body).Decode(&r); err != nil {
 		return s, true, err
 	}
 	if r.Error != "" {
 		return s, false, errors.New(r.Error)
 	}
-	return Song{Title: r.Title, Page: r.Page, URL: r.URL}, false, nil
+	return Song{Title: r.Title, Page: r.Page, Path: r.Path}, false, nil
 }

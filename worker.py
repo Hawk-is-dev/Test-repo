@@ -1,5 +1,5 @@
 """Keeps yt-dlp loaded in memory. Listens only on localhost."""
-import json, os, queue, threading
+import json, os, queue, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import yt_dlp
@@ -10,6 +10,8 @@ def make():
     opts = {
         "quiet": True, "no_warnings": True, "noplaylist": True,
         "format": "bestaudio[protocol^=http]/bestaudio/best",
+        "max_filesize": 50 * 1024 * 1024,
+        "outtmpl": "/tmp/song-%(id)s.%(ext)s",
         "match_filter": match_filter_func("!is_live & duration < 900"),
         "extractor_args": {"youtube": {"skip": ["hls", "dash", "translated_subs"]}},
         "js_runtimes": {"node": {}},
@@ -31,12 +33,15 @@ for _ in range(2):
 def find(target):
     ydl = pool.get()
     try:
-        info = ydl.extract_info(target, download=False)
+        ydl.params["outtmpl"]["default"] = "/tmp/song-%d.%%(ext)s" % time.time_ns()
+        info = ydl.extract_info(target, download=True)
         if info and "entries" in info:
             info = next((e for e in info["entries"] if e), None)
-        if not info or not info.get("url"):
+        files = (info or {}).get("requested_downloads") or []
+        path = files[0].get("filepath") if files else None
+        if not path or not os.path.exists(path):
             return {"error": "song not found, or it is live / longer than 15 minutes"}
-        return {"title": info["title"], "page": info["webpage_url"], "url": info["url"]}
+        return {"title": info["title"], "page": info["webpage_url"], "path": path}
     except Exception as e:
         return {"error": str(e)[:300]}
     finally:
@@ -71,5 +76,11 @@ class Handler(BaseHTTPRequestHandler):
 
 server = ThreadingHTTPServer(("127.0.0.1", 8765), Handler)
 # warm up so the first /play is not slow
-threading.Thread(target=find, args=("ytsearch1:music",), daemon=True).start()
+def warm():
+    out = find("ytsearch1:music")
+    if out.get("path"):
+        os.remove(out["path"])
+
+
+threading.Thread(target=warm, daemon=True).start()
 server.serve_forever()
